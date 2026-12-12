@@ -1,0 +1,7 @@
+storage_state.json
+log.txt
+_page_context.png
+_page_dump.json
+__pycache__/
+*.pyc
+.env
