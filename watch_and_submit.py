@@ -19,7 +19,11 @@ from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_
 TARGET_URL = "https://exam.sanand.workers.dev/tds-2026-09-ga6"
 POLL_INTERVAL_SECONDS = 30
 NO_CHART_TEXT = "no chart currently available"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODELS = [
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+]
 
 BASE_DIR = Path(__file__).resolve().parent
 STORAGE_STATE_PATH = BASE_DIR / "storage_state.json"
@@ -361,7 +365,8 @@ def solve_chart_task_with_gemini(api_key: str) -> dict[str, Any]:
     from google import genai
     from google.genai import types
 
-    model_name = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+    env_model = (os.environ.get("GEMINI_MODEL") or "").strip()
+    candidate_models = [env_model] if env_model else list(DEFAULT_GEMINI_MODELS)
     dump_text = PAGE_DUMP_PATH.read_text(encoding="utf-8")
     if len(dump_text) > 120_000:
         dump_text = dump_text[:120_000] + "\n... [truncated]"
@@ -394,15 +399,25 @@ def solve_chart_task_with_gemini(api_key: str) -> dict[str, Any]:
     if PAGE_CONTEXT_PNG_PATH.exists():
         contents.append(types.Part.from_bytes(data=PAGE_CONTEXT_PNG_PATH.read_bytes(), mime_type="image/png"))
 
-    log(f"Calling Gemini API ({model_name}) to reason, extract data, and solve the task...")
     client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=model_name,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-        ),
-    )
+    response = None
+    last_exc: Exception | None = None
+    for model_name in candidate_models:
+        try:
+            log(f"Calling Gemini API ({model_name}) to reason, extract data, and solve the task...")
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                ),
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            log(f"Model {model_name} failed ({exc}); trying next fallback if available.")
+    if response is None:
+        raise RuntimeError(f"All Gemini models failed: {last_exc}") from last_exc
 
     raw_text = response.text or ""
     if not raw_text.strip():
