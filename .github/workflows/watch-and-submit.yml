@@ -2,7 +2,7 @@ name: Watch and Submit GA6
 
 on:
   schedule:
-    - cron: '* * * * *'
+      - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
